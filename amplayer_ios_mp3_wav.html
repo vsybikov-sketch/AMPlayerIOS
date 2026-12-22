@@ -1,0 +1,1153 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <!-- Адаптация под iOS и вырезы Dynamic Island / Notch -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  
+  <!-- PWA мета-теги для добавления на экран «Домой» в iOS -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="AMPlayer" />
+  <meta name="theme-color" content="#09090b" />
+  
+  <title>AMPlayer — MP3 / WAV Плеер</title>
+  
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- Иконки Lucide для чистого iOS-стиля -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  
+  <!-- Шрифт Inter (близкий к SF Pro Display) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <style>
+    :root {
+      --bg-base: #07070a;
+      --surface-glass: rgba(24, 24, 30, 0.72);
+      --border-glass: rgba(255, 255, 255, 0.08);
+      --accent: #0ea5e9; /* iOS cyan-blue */
+      --accent-glow: rgba(14, 165, 233, 0.35);
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    * {
+      -webkit-tap-highlight-color: transparent;
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      width: 100%;
+      background-color: var(--bg-base);
+      color: #f4f4f5;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif;
+      overflow: hidden;
+      overscroll-behavior: none;
+    }
+
+    /* Фоновый неоновый градиент в стиле AMPlayer */
+    .ambient-bg {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      background:
+        radial-gradient(circle at 20% 15%, rgba(14, 165, 233, 0.16), transparent 45%),
+        radial-gradient(circle at 80% 80%, rgba(16, 185, 129, 0.12), transparent 45%),
+        radial-gradient(circle at 50% 50%, rgba(99, 102, 241, 0.08), transparent 60%);
+      filter: blur(40px);
+    }
+
+    /* Стеклянные подложки */
+    .glass {
+      background: var(--surface-glass);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid var(--border-glass);
+    }
+
+    .glass-tabbar {
+      background: rgba(12, 12, 16, 0.85);
+      backdrop-filter: blur(26px);
+      -webkit-backdrop-filter: blur(26px);
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      padding-bottom: max(10px, var(--safe-bottom));
+    }
+
+    /* Кастомные ползунки (Seek / Volume / EQ) */
+    input[type="range"].ios-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 4px;
+      border-radius: 9999px;
+      background: rgba(255, 255, 255, 0.18);
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type="range"].ios-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5), 0 0 0 2px rgba(14, 165, 233, 0.3);
+      transition: transform 0.12s ease;
+    }
+
+    input[type="range"].ios-slider:active::-webkit-slider-thumb {
+      transform: scale(1.22);
+    }
+
+    /* Вертикальный слайдер для эквалайзера */
+    .eq-slider-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      height: 150px;
+      justify-content: space-between;
+    }
+
+    input[type="range"].eq-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 105px;
+      height: 4px;
+      border-radius: 9999px;
+      background: rgba(255, 255, 255, 0.16);
+      transform: rotate(-90deg);
+      transform-origin: center;
+      margin: 42px 0;
+      outline: none;
+    }
+
+    input[type="range"].eq-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #38bdf8;
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.65);
+    }
+
+    /* Плавный скролл для iOS */
+    .scroll-area {
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+    }
+    .scroll-area::-webkit-scrollbar {
+      display: none;
+    }
+
+    /* Анимация эквалайзера на играющем треке */
+    @keyframes barPulse {
+      0%, 100% { height: 22%; }
+      50% { height: 95%; }
+    }
+    .playing-bar {
+      width: 3px;
+      border-radius: 2px;
+      background: #38bdf8;
+      animation: barPulse 0.8s ease-in-out infinite;
+    }
+    .playing-bar:nth-child(2) { animation-delay: 0.2s; }
+    .playing-bar:nth-child(3) { animation-delay: 0.4s; }
+
+    /* Пульсация обложки при воспроизведении */
+    .cover-glow {
+      box-shadow: 0 22px 50px -12px rgba(0, 0, 0, 0.85), 0 0 40px -10px var(--accent-glow);
+    }
+
+    /* Вкладки */
+    .tab-view {
+      display: none;
+      animation: fadeIn 0.22s ease;
+    }
+    .tab-view.active {
+      display: flex;
+      flex-direction: column;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Безопасные отступы */
+    .app-header {
+      padding-top: max(14px, var(--safe-top));
+    }
+    .app-content {
+      padding-bottom: calc(82px + var(--safe-bottom));
+    }
+
+    /* Drag overlay */
+    .drop-active {
+      outline: 2px dashed #38bdf8;
+      background: rgba(14, 165, 233, 0.12);
+    }
+  </style>
+</head>
+<body class="select-none">
+  <div class="ambient-bg"></div>
+
+  <!-- Скрытый input для выбора локальных MP3 / WAV файлов -->
+  <input
+    id="fileInput"
+    type="file"
+    accept=".mp3,.wav,audio/mpeg,audio/wav"
+    multiple
+    class="hidden"
+  />
+
+  <!-- Основной контейнер приложения -->
+  <div id="appRoot" class="relative z-10 flex flex-col h-full w-full max-w-md mx-auto">
+
+    <!-- Верхняя панель -->
+    <header class="app-header px-5 pb-3 flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-sky-400 to-cyan-600 flex items-center justify-center shadow-lg shadow-sky-500/25">
+          <i data-lucide="waves" class="w-4 h-4 text-white"></i>
+        </div>
+        <div>
+          <h1 class="text-sm font-bold tracking-tight text-white leading-none">AMPlayer</h1>
+          <p class="text-[10px] text-zinc-400 font-medium mt-0.5">MP3 • WAV Hi-Res</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <!-- Индикатор таймера сна -->
+        <button id="sleepBadge" onclick="switchTab('settings')" class="hidden items-center gap-1 px-2.5 py-1 rounded-full glass text-[11px] text-amber-400 font-medium">
+          <i data-lucide="moon" class="w-3 h-3"></i>
+          <span id="sleepBadgeText">--:--</span>
+        </button>
+
+        <!-- Кнопка добавления файлов -->
+        <button onclick="document.getElementById('fileInput').click()" class="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/30 text-sky-300 text-xs font-semibold active:scale-95 transition">
+          <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+          <span>Файлы</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Область контента с вкладками -->
+    <main class="flex-1 overflow-hidden relative">
+
+      <!-- ==================== ВКЛАДКА 1: ПЛЕЕР ==================== -->
+      <section id="tab-player" class="tab-view active h-full px-5 scroll-area app-content">
+        
+        <!-- Обложка / Визуализатор -->
+        <div class="mt-2 relative w-full aspect-square max-w-[330px] mx-auto rounded-3xl overflow-hidden glass cover-glow flex items-center justify-center">
+          <!-- Дефолтный арт -->
+          <div id="coverArt" class="absolute inset-0 bg-gradient-to-br from-sky-900 via-zinc-900 to-emerald-950 flex flex-col items-center justify-center p-6 text-center transition-all duration-500">
+            <div class="w-20 h-20 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center mb-3 backdrop-blur-md">
+              <i data-lucide="music-4" class="w-10 h-10 text-sky-400/90"></i>
+            </div>
+            <p id="coverHint" class="text-xs text-zinc-400 max-w-[200px]">Нажмите «Файлы», чтобы открыть MP3 или WAV</p>
+          </div>
+
+          <!-- Canvas живого визуализатора -->
+          <canvas id="visualizerCanvas" class="relative z-10 w-full h-full"></canvas>
+
+          <!-- Кнопка переключения режима визуализатора -->
+          <button onclick="cycleVisualizerMode()" title="Сменить стиль визуализации" class="absolute top-3 right-3 z-20 px-2.5 py-1 rounded-full bg-black/45 backdrop-blur-md border border-white/10 text-[10px] font-medium text-zinc-200 flex items-center gap-1 active:scale-95 transition">
+            <i data-lucide="activity" class="w-3 h-3 text-sky-400"></i>
+            <span id="vizModeLabel">Полосы</span>
+          </button>
+
+          <!-- Бейдж формата -->
+          <div id="formatBadge" class="absolute top-3 left-3 z-20 hidden px-2.5 py-1 rounded-full bg-black/50 backdrop-blur-md border border-white/10 text-[10px] font-bold tracking-wider text-sky-300 uppercase">
+            MP3
+          </div>
+        </div>
+
+        <!-- Информация о треке -->
+        <div class="mt-6 flex items-center justify-between gap-3">
+          <div class="min-w-0 flex-1">
+            <h2 id="trackTitle" class="text-xl font-bold text-white truncate">Трек не выбран</h2>
+            <p id="trackMeta" class="text-xs text-zinc-400 truncate mt-1">Локальная библиотека • Выберите аудиофайлы</p>
+          </div>
+          <button onclick="toggleSpeedMenu()" id="speedBtn" class="shrink-0 px-2.5 py-1.5 rounded-xl glass text-xs font-semibold text-sky-300 active:scale-95 transition">
+            1.0x
+          </button>
+        </div>
+
+        <!-- Выбор скорости (скрытое меню) -->
+        <div id="speedMenu" class="hidden mt-3 p-2 rounded-2xl glass grid grid-cols-6 gap-1">
+          <button onclick="setPlaybackRate(0.5)" class="speed-opt py-1.5 rounded-xl text-[11px] font-medium text-zinc-300 hover:bg-white/10" data-rate="0.5">0.5x</button>
+          <button onclick="setPlaybackRate(0.75)" class="speed-opt py-1.5 rounded-xl text-[11px] font-medium text-zinc-300 hover:bg-white/10" data-rate="0.75">0.75x</button>
+          <button onclick="setPlaybackRate(1)" class="speed-opt py-1.5 rounded-xl text-[11px] font-semibold bg-sky-500/25 text-sky-300" data-rate="1">1x</button>
+          <button onclick="setPlaybackRate(1.25)" class="speed-opt py-1.5 rounded-xl text-[11px] font-medium text-zinc-300 hover:bg-white/10" data-rate="1.25">1.25x</button>
+          <button onclick="setPlaybackRate(1.5)" class="speed-opt py-1.5 rounded-xl text-[11px] font-medium text-zinc-300 hover:bg-white/10" data-rate="1.5">1.5x</button>
+          <button onclick="setPlaybackRate(2)" class="speed-opt py-1.5 rounded-xl text-[11px] font-medium text-zinc-300 hover:bg-white/10" data-rate="2">2x</button>
+        </div>
+
+        <!-- Прогресс-бар -->
+        <div class="mt-5">
+          <input id="seekSlider" type="range" min="0" max="100" value="0" step="0.1" class="ios-slider" />
+          <div class="flex justify-between text-[11px] font-medium text-zinc-400 mt-2 tabular-nums">
+            <span id="currentTime">0:00</span>
+            <span id="remainingTime">-0:00</span>
+          </div>
+        </div>
+
+        <!-- Основные элементы управления -->
+        <div class="mt-4 flex items-center justify-between px-1">
+          <!-- Shuffle -->
+          <button id="shuffleBtn" onclick="toggleShuffle()" class="p-2.5 rounded-full text-zinc-400 hover:text-white active:scale-90 transition">
+            <i data-lucide="shuffle" class="w-5 h-5"></i>
+          </button>
+
+          <!-- Prev -->
+          <button onclick="playPrev()" class="p-2.5 rounded-full text-zinc-100 active:scale-90 transition">
+            <i data-lucide="skip-back" class="w-7 h-7 fill-current"></i>
+          </button>
+
+          <!-- Play / Pause -->
+          <button id="playPauseBtn" onclick="togglePlay()" class="w-16 h-16 rounded-full bg-gradient-to-br from-sky-400 to-cyan-600 text-white flex items-center justify-center shadow-xl shadow-sky-500/35 active:scale-95 transition">
+            <i id="playIcon" data-lucide="play" class="w-7 h-7 fill-current ml-0.5"></i>
+          </button>
+
+          <!-- Next -->
+          <button onclick="playNext()" class="p-2.5 rounded-full text-zinc-100 active:scale-90 transition">
+            <i data-lucide="skip-forward" class="w-7 h-7 fill-current"></i>
+          </button>
+
+          <!-- Repeat -->
+          <button id="repeatBtn" onclick="cycleRepeat()" class="p-2.5 rounded-full text-zinc-400 hover:text-white active:scale-90 transition relative">
+            <i id="repeatIcon" data-lucide="repeat" class="w-5 h-5"></i>
+            <span id="repeatOneDot" class="hidden absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-sky-400"></span>
+          </button>
+        </div>
+
+        <!-- Перемотка -15 / +15 сек -->
+        <div class="mt-4 flex items-center justify-center gap-6">
+          <button onclick="seekRelative(-15)" class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full glass text-xs font-medium text-zinc-300 active:scale-95 transition">
+            <i data-lucide="rotate-ccw" class="w-3.5 h-3.5 text-sky-400"></i>
+            <span>-15 сек</span>
+          </button>
+          <button onclick="seekRelative(15)" class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full glass text-xs font-medium text-zinc-300 active:scale-95 transition">
+            <span>+15 сек</span>
+            <i data-lucide="rotate-cw" class="w-3.5 h-3.5 text-sky-400"></i>
+          </button>
+        </div>
+
+        <!-- Громкость -->
+        <div class="mt-5 flex items-center gap-3 px-2">
+          <button onclick="toggleMute()" class="text-zinc-400 active:scale-90 transition">
+            <i id="volIcon" data-lucide="volume-2" class="w-4 h-4"></i>
+          </button>
+          <input id="volumeSlider" type="range" min="0" max="1" step="0.01" value="1" class="ios-slider" />
+        </div>
+      </section>
+
+      <!-- ==================== ВКЛАДКА 2: ПЛЕЙЛИСТ ==================== -->
+      <section id="tab-playlist" class="tab-view h-full px-5 app-content">
+        <!-- Поиск и фильтры -->
+        <div class="mt-2 space-y-3 shrink-0">
+          <div class="relative">
+            <i data-lucide="search" class="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+            <input
+              id="searchInput"
+              type="text"
+              placeholder="Поиск по названию трека..."
+              oninput="renderPlaylist()"
+              class="w-full pl-10 pr-4 py-2.5 rounded-2xl glass text-sm text-white placeholder-zinc-500 outline-none focus:border-sky-400/50 transition"
+            />
+          </div>
+
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 p-1 rounded-xl glass">
+              <button onclick="setFilter('ALL')" data-filter="ALL" class="filter-btn px-3 py-1 rounded-lg text-xs font-semibold bg-sky-500/25 text-sky-300 transition">Все</button>
+              <button onclick="setFilter('MP3')" data-filter="MP3" class="filter-btn px-3 py-1 rounded-lg text-xs font-medium text-zinc-400 transition">MP3</button>
+              <button onclick="setFilter('WAV')" data-filter="WAV" class="filter-btn px-3 py-1 rounded-lg text-xs font-medium text-zinc-400 transition">WAV</button>
+            </div>
+            <button onclick="clearPlaylist()" class="text-[11px] font-medium text-rose-400/90 hover:text-rose-300 px-2 py-1 active:scale-95 transition">
+              Очистить
+            </button>
+          </div>
+        </div>
+
+        <!-- Список треков -->
+        <div id="playlistContainer" class="mt-4 flex-1 scroll-area space-y-2 pb-4">
+          <!-- Генерируется через JS -->
+        </div>
+      </section>
+
+      <!-- ==================== ВКЛАДКА 3: НАСТРОЙКИ / ЭКВАЛАЙЗЕР ==================== -->
+      <section id="tab-settings" class="tab-view h-full px-5 scroll-area app-content space-y-5">
+        
+        <!-- 5-полосный эквалайзер -->
+        <div class="mt-2 p-4 rounded-3xl glass">
+          <div class="flex items-center justify-between mb-3">
+            <div>
+              <h3 class="text-sm font-bold text-white">Эквалайзер (5 полос)</h3>
+              <p class="text-[11px] text-zinc-400">Web Audio API • BiquadFilterNode</p>
+            </div>
+            <label class="relative inline-flex items-center cursor-pointer">
+              <input id="eqToggle" type="checkbox" checked class="sr-only peer" onchange="toggleEQ(this.checked)">
+              <div class="w-10 h-6 bg-zinc-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-sky-500"></div>
+            </label>
+          </div>
+
+          <!-- Пресеты -->
+          <div class="flex flex-wrap gap-1.5 mb-4">
+            <button onclick="applyEQPreset('flat')" class="eq-preset px-2.5 py-1 rounded-xl text-[11px] font-medium bg-sky-500/25 text-sky-300 border border-sky-400/20" data-preset="flat">Flat</button>
+            <button onclick="applyEQPreset('bass')" class="eq-preset px-2.5 py-1 rounded-xl text-[11px] font-medium bg-white/5 text-zinc-300 border border-white/5" data-preset="bass">Bass Boost</button>
+            <button onclick="applyEQPreset('vocal')" class="eq-preset px-2.5 py-1 rounded-xl text-[11px] font-medium bg-white/5 text-zinc-300 border border-white/5" data-preset="vocal">Vocal</button>
+            <button onclick="applyEQPreset('rock')" class="eq-preset px-2.5 py-1 rounded-xl text-[11px] font-medium bg-white/5 text-zinc-300 border border-white/5" data-preset="rock">Rock</button>
+            <button onclick="applyEQPreset('electronic')" class="eq-preset px-2.5 py-1 rounded-xl text-[11px] font-medium bg-white/5 text-zinc-300 border border-white/5" data-preset="electronic">Electronic</button>
+          </div>
+
+          <!-- Слайдеры частот -->
+          <div class="grid grid-cols-5 gap-1 pt-1">
+            <div class="eq-slider-wrap">
+              <span id="eqVal0" class="text-[10px] text-sky-300 tabular-nums">0dB</span>
+              <input type="range" min="-12" max="12" step="1" value="0" class="eq-slider" oninput="setEQBand(0, this.value)" id="eqBand0" />
+              <span class="text-[10px] text-zinc-400">60Hz</span>
+            </div>
+            <div class="eq-slider-wrap">
+              <span id="eqVal1" class="text-[10px] text-sky-300 tabular-nums">0dB</span>
+              <input type="range" min="-12" max="12" step="1" value="0" class="eq-slider" oninput="setEQBand(1, this.value)" id="eqBand1" />
+              <span class="text-[10px] text-zinc-400">230Hz</span>
+            </div>
+            <div class="eq-slider-wrap">
+              <span id="eqVal2" class="text-[10px] text-sky-300 tabular-nums">0dB</span>
+              <input type="range" min="-12" max="12" step="1" value="0" class="eq-slider" oninput="setEQBand(2, this.value)" id="eqBand2" />
+              <span class="text-[10px] text-zinc-400">910Hz</span>
+            </div>
+            <div class="eq-slider-wrap">
+              <span id="eqVal3" class="text-[10px] text-sky-300 tabular-nums">0dB</span>
+              <input type="range" min="-12" max="12" step="1" value="0" class="eq-slider" oninput="setEQBand(3, this.value)" id="eqBand3" />
+              <span class="text-[10px] text-zinc-400">3.6kHz</span>
+            </div>
+            <div class="eq-slider-wrap">
+              <span id="eqVal4" class="text-[10px] text-sky-300 tabular-nums">0dB</span>
+              <input type="range" min="-12" max="12" step="1" value="0" class="eq-slider" oninput="setEQBand(4, this.value)" id="eqBand4" />
+              <span class="text-[10px] text-zinc-400">14kHz</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Таймер сна -->
+        <div class="p-4 rounded-3xl glass">
+          <div class="flex items-center justify-between mb-3">
+            <div>
+              <h3 class="text-sm font-bold text-white">Таймер сна</h3>
+              <p id="sleepStatusText" class="text-[11px] text-zinc-400">Выключен</p>
+            </div>
+            <i data-lucide="moon" class="w-4 h-4 text-amber-400"></i>
+          </div>
+
+          <div class="grid grid-cols-5 gap-1.5">
+            <button onclick="setSleepTimer(0)" class="sleep-btn py-2 rounded-xl text-xs font-medium bg-white/5 text-zinc-300 active:scale-95 transition">Выкл</button>
+            <button onclick="setSleepTimer(5)" class="sleep-btn py-2 rounded-xl text-xs font-medium bg-white/5 text-zinc-300 active:scale-95 transition">5 м</button>
+            <button onclick="setSleepTimer(15)" class="sleep-btn py-2 rounded-xl text-xs font-medium bg-white/5 text-zinc-300 active:scale-95 transition">15 м</button>
+            <button onclick="setSleepTimer(30)" class="sleep-btn py-2 rounded-xl text-xs font-medium bg-white/5 text-zinc-300 active:scale-95 transition">30 м</button>
+            <button onclick="setSleepTimer(60)" class="sleep-btn py-2 rounded-xl text-xs font-medium bg-white/5 text-zinc-300 active:scale-95 transition">60 м</button>
+          </div>
+        </div>
+
+        <!-- Информация для iOS -->
+        <div class="p-4 rounded-3xl glass space-y-2">
+          <div class="flex items-center gap-2 text-sky-400">
+            <i data-lucide="smartphone" class="w-4 h-4"></i>
+            <h3 class="text-sm font-bold text-white">Совет для iPhone</h3>
+          </div>
+          <p class="text-xs text-zinc-400 leading-relaxed">
+            Нажмите <span class="text-zinc-200 font-medium">«Поделиться»</span> в Safari → <span class="text-zinc-200 font-medium">«На экран Домой»</span>, чтобы запускать AMPlayer как полноценное приложение без адресной строки. Все MP3 и WAV файлы обрабатываются локально на устройстве.
+          </p>
+        </div>
+
+      </section>
+    </main>
+
+    <!-- Нижняя панель навигации (iOS Tab Bar) -->
+    <nav class="glass-tabbar fixed bottom-0 left-0 right-0 z-30 max-w-md mx-auto">
+      <div class="grid grid-cols-3 pt-2 px-4">
+        <button onclick="switchTab('player')" data-tab="player" class="tab-btn flex flex-col items-center gap-1 py-1 text-sky-400 transition">
+          <i data-lucide="disc-3" class="w-5 h-5"></i>
+          <span class="text-[10px] font-semibold">Плеер</span>
+        </button>
+        <button onclick="switchTab('playlist')" data-tab="playlist" class="tab-btn flex flex-col items-center gap-1 py-1 text-zinc-400 transition">
+          <i data-lucide="list-music" class="w-5 h-5"></i>
+          <span class="text-[10px] font-medium">Плейлист</span>
+        </button>
+        <button onclick="switchTab('settings')" data-tab="settings" class="tab-btn flex flex-col items-center gap-1 py-1 text-zinc-400 transition">
+          <i data-lucide="sliders-horizontal" class="w-5 h-5"></i>
+          <span class="text-[10px] font-medium">Настройки</span>
+        </button>
+      </div>
+    </nav>
+  </div>
+
+  <!-- Toast уведомление -->
+  <div id="toast" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full glass text-xs font-medium text-white shadow-2xl opacity-0 pointer-events-none transition-all duration-300">
+    Уведомление
+  </div>
+
+  <!-- Аудио-элемент -->
+  <audio id="audioEl" preload="metadata" crossorigin="anonymous"></audio>
+
+  <script>
+    // Инициализация иконок Lucide
+    lucide.createIcons();
+
+    // Состояние приложения
+    const state = {
+      tracks: [],         // { id, name, file, url, format, sizeMB, duration }
+      currentIndex: -1,
+      isPlaying: false,
+      shuffle: false,
+      repeatMode: 'off',  // 'off' | 'all' | 'one'
+      filter: 'ALL',
+      vizMode: 'bars',    // 'bars' | 'wave' | 'off'
+      eqEnabled: true,
+      sleepInterval: null,
+      sleepEndTime: null,
+      isSeeking: false,
+      lastVolume: 1
+    };
+
+    // Элементы DOM
+    const audio = document.getElementById('audioEl');
+    const fileInput = document.getElementById('fileInput');
+    const seekSlider = document.getElementById('seekSlider');
+    const volumeSlider = document.getElementById('volumeSlider');
+    const canvas = document.getElementById('visualizerCanvas');
+    const ctx = canvas.getContext('2d');
+
+    // Web Audio API узлы
+    let audioCtx = null;
+    let sourceNode = null;
+    let analyser = null;
+    let eqFilters = [];
+    const EQ_FREQS = [60, 230, 910, 3600, 14000];
+    const EQ_PRESETS = {
+      flat:       [0, 0, 0, 0, 0],
+      bass:       [7, 5, 1, 0, 1],
+      vocal:      [-2, 1, 5, 4, 1],
+      rock:       [5, 3, -1, 3, 5],
+      electronic: [6, 3, 0, 4, 6]
+    };
+
+    // Инициализация Web Audio API (вызывается по первому жесту пользователя для iOS)
+    function initAudioGraph() {
+      if (audioCtx) {
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        return;
+      }
+      try {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new AudioContextClass();
+        sourceNode = audioCtx.createMediaElementSource(audio);
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 256;
+        analyser.smoothingTimeConstant = 0.82;
+
+        // Создаём 5 фильтров эквалайзера
+        eqFilters = EQ_FREQS.map((freq, idx) => {
+          const filter = audioCtx.createBiquadFilter();
+          filter.type = idx === 0 ? 'lowshelf' : idx === EQ_FREQS.length - 1 ? 'highshelf' : 'peaking';
+          filter.frequency.value = freq;
+          filter.Q.value = 1.0;
+          filter.gain.value = parseFloat(document.getElementById(`eqBand${idx}`).value) || 0;
+          return filter;
+        });
+
+        // Цепочка: source -> eq0..eq4 -> analyser -> destination
+        let node = sourceNode;
+        eqFilters.forEach(f => {
+          node.connect(f);
+          node = f;
+        });
+        node.connect(analyser);
+        analyser.connect(audioCtx.destination);
+      } catch (err) {
+        console.warn('Web Audio API init warning:', err);
+      }
+    }
+
+    // Показ Toast-уведомления вместо alert()
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('opacity-0', '-translate-y-2');
+      el.classList.add('opacity-100', 'translate-y-0');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        el.classList.add('opacity-0', '-translate-y-2');
+        el.classList.remove('opacity-100', 'translate-y-0');
+      }, 2200);
+    }
+
+    // Переключение вкладок
+    function switchTab(tabName) {
+      document.querySelectorAll('.tab-view').forEach(v => v.classList.remove('active'));
+      document.getElementById(`tab-${tabName}`).classList.add('active');
+
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        const active = btn.dataset.tab === tabName;
+        btn.classList.toggle('text-sky-400', active);
+        btn.classList.toggle('text-zinc-400', !active);
+      });
+      if (tabName === 'player') resizeCanvas();
+    }
+
+    // Форматирование времени mm:ss
+    function formatTime(sec) {
+      if (!isFinite(sec) || sec < 0) return '0:00';
+      const m = Math.floor(sec / 60);
+      const s = Math.floor(sec % 60);
+      return `${m}:${s < 10 ? '0' : ''}${s}`;
+    }
+
+    // Определение формата файла
+    function detectFormat(file) {
+      const name = file.name.toLowerCase();
+      if (name.endsWith('.wav') || file.type === 'audio/wav') return 'WAV';
+      return 'MP3';
+    }
+
+    // Загрузка файлов через input или drag-and-drop
+    fileInput.addEventListener('change', (e) => {
+      addFiles(e.target.files);
+      fileInput.value = '';
+    });
+
+    function addFiles(fileList) {
+      const files = Array.from(fileList).filter(f => {
+        const n = f.name.toLowerCase();
+        return n.endsWith('.mp3') || n.endsWith('.wav') || f.type.startsWith('audio/');
+      });
+      if (!files.length) {
+        showToast('Выберите файлы MP3 или WAV');
+        return;
+      }
+
+      const wasEmpty = state.tracks.length === 0;
+      files.forEach(file => {
+        const url = URL.createObjectURL(file);
+        const track = {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          name: file.name.replace(/\.(mp3|wav)$/i, ''),
+          fileName: file.name,
+          url,
+          format: detectFormat(file),
+          sizeMB: (file.size / (1024 * 1024)).toFixed(1),
+          duration: 0
+        };
+        // Получаем длительность в фоне
+        const tempAudio = new Audio();
+        tempAudio.preload = 'metadata';
+        tempAudio.src = url;
+        tempAudio.onloadedmetadata = () => {
+          track.duration = tempAudio.duration;
+          renderPlaylist();
+        };
+        state.tracks.push(track);
+      });
+
+      renderPlaylist();
+      showToast(`Добавлено треков: ${files.length}`);
+      if (wasEmpty) loadTrack(0, false);
+    }
+
+    // Drag & Drop для десктопа
+    const appRoot = document.getElementById('appRoot');
+    ['dragenter', 'dragover'].forEach(evt => {
+      appRoot.addEventListener(evt, (e) => {
+        e.preventDefault();
+        appRoot.classList.add('drop-active');
+      });
+    });
+    ['dragleave', 'drop'].forEach(evt => {
+      appRoot.addEventListener(evt, (e) => {
+        e.preventDefault();
+        appRoot.classList.remove('drop-active');
+      });
+    });
+    appRoot.addEventListener('drop', (e) => {
+      if (e.dataTransfer?.files?.length) addFiles(e.dataTransfer.files);
+    });
+
+    // Загрузка трека в плеер
+    function loadTrack(index, autoPlay = true) {
+      if (index < 0 || index >= state.tracks.length) return;
+      state.currentIndex = index;
+      const track = state.tracks[index];
+
+      audio.src = track.url;
+      audio.load();
+
+      document.getElementById('trackTitle').textContent = track.name;
+      document.getElementById('trackMeta').textContent = `${track.format} • ${track.sizeMB} МБ • Локальный файл`;
+      const badge = document.getElementById('formatBadge');
+      badge.textContent = track.format;
+      badge.classList.remove('hidden');
+      document.getElementById('coverHint').classList.add('hidden');
+
+      updateMediaSession(track);
+      renderPlaylist();
+
+      if (autoPlay) {
+        initAudioGraph();
+        audio.play().catch(() => {});
+      }
+    }
+
+    // Play / Pause
+    function togglePlay() {
+      if (state.tracks.length === 0) {
+        document.getElementById('fileInput').click();
+        return;
+      }
+      initAudioGraph();
+      if (state.currentIndex === -1) {
+        loadTrack(0, true);
+        return;
+      }
+      if (audio.paused) {
+        audio.play().catch(() => {});
+      } else {
+        audio.pause();
+      }
+    }
+
+    audio.addEventListener('play', () => {
+      state.isPlaying = true;
+      updatePlayIcon();
+      renderPlaylist();
+      if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
+    });
+
+    audio.addEventListener('pause', () => {
+      state.isPlaying = false;
+      updatePlayIcon();
+      renderPlaylist();
+      if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused';
+    });
+
+    audio.addEventListener('ended', () => {
+      if (state.repeatMode === 'one') {
+        audio.currentTime = 0;
+        audio.play().catch(() => {});
+      } else {
+        playNext(true);
+      }
+    });
+
+    function updatePlayIcon() {
+      const icon = document.getElementById('playIcon');
+      icon.setAttribute('data-lucide', state.isPlaying ? 'pause' : 'play');
+      icon.classList.toggle('ml-0.5', !state.isPlaying);
+      lucide.createIcons();
+    }
+
+    // Предыдущий / Следующий трек
+    function playPrev() {
+      if (!state.tracks.length) return;
+      if (audio.currentTime > 3) {
+        audio.currentTime = 0;
+        return;
+      }
+      const prev = state.currentIndex <= 0 ? state.tracks.length - 1 : state.currentIndex - 1;
+      loadTrack(prev, true);
+    }
+
+    function playNext(fromEnded = false) {
+      if (!state.tracks.length) return;
+      if (state.shuffle && state.tracks.length > 1) {
+        let next = state.currentIndex;
+        while (next === state.currentIndex) {
+          next = Math.floor(Math.random() * state.tracks.length);
+        }
+        loadTrack(next, true);
+        return;
+      }
+      if (state.currentIndex >= state.tracks.length - 1) {
+        if (fromEnded && state.repeatMode === 'off') {
+          state.isPlaying = false;
+          updatePlayIcon();
+          return;
+        }
+        loadTrack(0, true);
+      } else {
+        loadTrack(state.currentIndex + 1, true);
+      }
+    }
+
+    // Перемотка -15 / +15 сек
+    function seekRelative(delta) {
+      if (!isFinite(audio.duration)) return;
+      audio.currentTime = Math.max(0, Math.min(audio.duration, audio.currentTime + delta));
+    }
+
+    // Прогресс-бар
+    audio.addEventListener('timeupdate', () => {
+      if (state.isSeeking || !isFinite(audio.duration)) return;
+      const pct = (audio.currentTime / audio.duration) * 100;
+      seekSlider.value = pct;
+      document.getElementById('currentTime').textContent = formatTime(audio.currentTime);
+      document.getElementById('remainingTime').textContent = `-${formatTime(audio.duration - audio.currentTime)}`;
+    });
+
+    seekSlider.addEventListener('input', () => {
+      state.isSeeking = true;
+      if (isFinite(audio.duration)) {
+        const target = (seekSlider.value / 100) * audio.duration;
+        document.getElementById('currentTime').textContent = formatTime(target);
+        document.getElementById('remainingTime').textContent = `-${formatTime(audio.duration - target)}`;
+      }
+    });
+
+    seekSlider.addEventListener('change', () => {
+      if (isFinite(audio.duration)) {
+        audio.currentTime = (seekSlider.value / 100) * audio.duration;
+      }
+      state.isSeeking = false;
+    });
+
+    // Громкость
+    volumeSlider.addEventListener('input', (e) => {
+      audio.volume = parseFloat(e.target.value);
+      updateVolIcon();
+    });
+
+    function toggleMute() {
+      if (audio.volume > 0) {
+        state.lastVolume = audio.volume;
+        audio.volume = 0;
+        volumeSlider.value = 0;
+      } else {
+        audio.volume = state.lastVolume || 1;
+        volumeSlider.value = audio.volume;
+      }
+      updateVolIcon();
+    }
+
+    function updateVolIcon() {
+      const icon = document.getElementById('volIcon');
+      icon.setAttribute('data-lucide', audio.volume === 0 ? 'volume-x' : audio.volume < 0.5 ? 'volume-1' : 'volume-2');
+      lucide.createIcons();
+    }
+
+    // Shuffle и Repeat
+    function toggleShuffle() {
+      state.shuffle = !state.shuffle;
+      const btn = document.getElementById('shuffleBtn');
+      btn.classList.toggle('text-sky-400', state.shuffle);
+      btn.classList.toggle('text-zinc-400', !state.shuffle);
+      showToast(state.shuffle ? 'Перемешивание включено' : 'Перемешивание выключено');
+    }
+
+    function cycleRepeat() {
+      const modes = ['off', 'all', 'one'];
+      state.repeatMode = modes[(modes.indexOf(state.repeatMode) + 1) % modes.length];
+      const btn = document.getElementById('repeatBtn');
+      const dot = document.getElementById('repeatOneDot');
+      btn.classList.toggle('text-sky-400', state.repeatMode !== 'off');
+      btn.classList.toggle('text-zinc-400', state.repeatMode === 'off');
+      dot.classList.toggle('hidden', state.repeatMode !== 'one');
+      const labels = { off: 'Повтор выключен', all: 'Повтор всех треков', one: 'Повтор текущего трека' };
+      showToast(labels[state.repeatMode]);
+    }
+
+    // Скорость воспроизведения
+    function toggleSpeedMenu() {
+      document.getElementById('speedMenu').classList.toggle('hidden');
+    }
+
+    function setPlaybackRate(rate) {
+      audio.playbackRate = rate;
+      document.getElementById('speedBtn').textContent = `${rate}x`;
+      document.querySelectorAll('.speed-opt').forEach(btn => {
+        const active = parseFloat(btn.dataset.rate) === rate;
+        btn.className = active
+          ? 'speed-opt py-1.5 rounded-xl text-[11px] font-semibold bg-sky-500/25 text-sky-300'
+          : 'speed-opt py-1.5 rounded-xl text-[11px] font-medium text-zinc-300 hover:bg-white/10';
+      });
+      document.getElementById('speedMenu').classList.add('hidden');
+    }
+
+    // Плейлист: фильтры, удаление, перемещение
+    function setFilter(f) {
+      state.filter = f;
+      document.querySelectorAll('.filter-btn').forEach(btn => {
+        const active = btn.dataset.filter === f;
+        btn.className = active
+          ? 'filter-btn px-3 py-1 rounded-lg text-xs font-semibold bg-sky-500/25 text-sky-300 transition'
+          : 'filter-btn px-3 py-1 rounded-lg text-xs font-medium text-zinc-400 transition';
+      });
+      renderPlaylist();
+    }
+
+    function moveTrack(index, dir) {
+      const target = index + dir;
+      if (target < 0 || target >= state.tracks.length) return;
+      const item = state.tracks.splice(index, 1)[0];
+      state.tracks.splice(target, 0, item);
+      if (state.currentIndex === index) state.currentIndex = target;
+      else if (state.currentIndex === target) state.currentIndex = index;
+      renderPlaylist();
+    }
+
+    function removeTrack(index) {
+      const track = state.tracks[index];
+      URL.revokeObjectURL(track.url);
+      state.tracks.splice(index, 1);
+      if (index === state.currentIndex) {
+        audio.pause();
+        audio.src = '';
+        state.currentIndex = -1;
+        state.isPlaying = false;
+        updatePlayIcon();
+        document.getElementById('trackTitle').textContent = 'Трек не выбран';
+        document.getElementById('trackMeta').textContent = 'Локальная библиотека';
+        document.getElementById('formatBadge').classList.add('hidden');
+      } else if (index < state.currentIndex) {
+        state.currentIndex--;
+      }
+      renderPlaylist();
+    }
+
+    function clearPlaylist() {
+      state.tracks.forEach(t => URL.revokeObjectURL(t.url));
+      state.tracks = [];
+      state.currentIndex = -1;
+      audio.pause();
+      audio.src = '';
+      state.isPlaying = false;
+      updatePlayIcon();
+      document.getElementById('trackTitle').textContent = 'Трек не выбран';
+      document.getElementById('trackMeta').textContent = 'Локальная библиотека • Выберите аудиофайлы';
+      document.getElementById('formatBadge').classList.add('hidden');
+      document.getElementById('coverHint').classList.remove('hidden');
+      renderPlaylist();
+      showToast('Плейлист очищен');
+    }
+
+    function renderPlaylist() {
+      const container = document.getElementById('playlistContainer');
+      const query = document.getElementById('searchInput').value.trim().toLowerCase();
+
+      const filtered = state.tracks
+        .map((track, idx) => ({ track, idx }))
+        .filter(({ track }) => {
+          const matchFilter = state.filter === 'ALL' || track.format === state.filter;
+          const matchSearch = !query || track.name.toLowerCase().includes(query);
+          return matchFilter && matchSearch;
+        });
+
+      if (!filtered.length) {
+        container.innerHTML = `
+          <div class="mt-12 text-center p-6 rounded-3xl glass">
+            <i data-lucide="folder-open" class="w-8 h-8 text-zinc-500 mx-auto mb-2"></i>
+            <p class="text-sm font-medium text-zinc-300">Список пуст</p>
+            <p class="text-xs text-zinc-500 mt-1">Нажмите «+ Файлы», чтобы загрузить MP3 или WAV</p>
+          </div>
+        `;
+        lucide.createIcons();
+        return;
+      }
+
+      container.innerHTML = filtered.map(({ track, idx }) => {
+        const isCurrent = idx === state.currentIndex;
+        return `
+          <div class="flex items-center gap-3 p-3 rounded-2xl ${isCurrent ? 'bg-sky-500/15 border border-sky-400/35' : 'glass'} transition">
+            <button onclick="loadTrack(${idx}, true); switchTab('player');" class="flex items-center gap-3 flex-1 min-w-0 text-left">
+              <div class="w-10 h-10 rounded-xl ${isCurrent ? 'bg-sky-500/25' : 'bg-white/5'} flex items-center justify-center shrink-0">
+                ${isCurrent && state.isPlaying
+                  ? `<div class="flex items-end gap-[2px] h-4"><div class="playing-bar"></div><div class="playing-bar"></div><div class="playing-bar"></div></div>`
+                  : `<span class="text-[10px] font-bold ${isCurrent ? 'text-sky-300' : 'text-zinc-400'}">${track.format}</span>`
+                }
+              </div>
+              <div class="min-w-0 flex-1">
+                <p class="text-sm font-semibold ${isCurrent ? 'text-sky-300' : 'text-white'} truncate">${track.name}</p>
+                <p class="text-[11px] text-zinc-400 mt-0.5 tabular-nums">${track.format} • ${track.sizeMB} МБ ${track.duration ? '• ' + formatTime(track.duration) : ''}</p>
+              </div>
+            </button>
+            <div class="flex items-center gap-1 shrink-0">
+              <button onclick="moveTrack(${idx}, -1)" class="p-1.5 text-zinc-500 hover:text-zinc-200"><i data-lucide="chevron-up" class="w-4 h-4"></i></button>
+              <button onclick="moveTrack(${idx}, 1)" class="p-1.5 text-zinc-500 hover:text-zinc-200"><i data-lucide="chevron-down" class="w-4 h-4"></i></button>
+              <button onclick="removeTrack(${idx})" class="p-1.5 text-zinc-500 hover:text-rose-400"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+            </div>
+          </div>
+        `;
+      }).join('');
+      lucide.createIcons();
+    }
+
+    // Эквалайзер
+    function setEQBand(idx, val) {
+      const num = parseFloat(val);
+      document.getElementById(`eqVal${idx}`).textContent = `${num > 0 ? '+' : ''}${num}dB`;
+      if (eqFilters[idx] && state.eqEnabled) {
+        eqFilters[idx].gain.value = num;
+      }
+    }
+
+    function toggleEQ(enabled) {
+      state.eqEnabled = enabled;
+      eqFilters.forEach((f, idx) => {
+        const val = parseFloat(document.getElementById(`eqBand${idx}`).value) || 0;
+        f.gain.value = enabled ? val : 0;
+      });
+      showToast(enabled ? 'Эквалайзер включён' : 'Эквалайзер выключен');
+    }
+
+    function applyEQPreset(name) {
+      const vals = EQ_PRESETS[name] || EQ_PRESETS.flat;
+      vals.forEach((v, idx) => {
+        const slider = document.getElementById(`eqBand${idx}`);
+        slider.value = v;
+        setEQBand(idx, v);
+      });
+      document.querySelectorAll('.eq-preset').forEach(btn => {
+        const active = btn.dataset.preset === name;
+        btn.className = active
+          ? 'eq-preset px-2.5 py-1 rounded-xl text-[11px] font-medium bg-sky-500/25 text-sky-300 border border-sky-400/20'
+          : 'eq-preset px-2.5 py-1 rounded-xl text-[11px] font-medium bg-white/5 text-zinc-300 border border-white/5';
+      });
+    }
+
+    // Таймер сна
+    function setSleepTimer(minutes) {
+      clearInterval(state.sleepInterval);
+      const badge = document.getElementById('sleepBadge');
+      const status = document.getElementById('sleepStatusText');
+
+      if (!minutes) {
+        state.sleepEndTime = null;
+        badge.classList.add('hidden');
+        status.textContent = 'Выключен';
+        showToast('Таймер сна отключён');
+        return;
+      }
+
+      state.sleepEndTime = Date.now() + minutes * 60 * 1000;
+      badge.classList.remove('hidden');
+      badge.classList.add('flex');
+      showToast(`Таймер сна: ${minutes} мин`);
+
+      const tick = () => {
+        const rem = Math.max(0, Math.floor((state.sleepEndTime - Date.now()) / 1000));
+        const str = formatTime(rem);
+        document.getElementById('sleepBadgeText').textContent = str;
+        status.textContent = `Выключение через ${str}`;
+        if (rem <= 0) {
+          clearInterval(state.sleepInterval);
+          audio.pause();
+          badge.classList.add('hidden');
+          status.textContent = 'Выключен';
+          showToast('Воспроизведение остановлено по таймеру');
+        }
+      };
+      tick();
+      state.sleepInterval = setInterval(tick, 1000);
+    }
+
+    // Media Session API (управление с экрана блокировки iOS)
+    function updateMediaSession(track) {
+      if (!('mediaSession' in navigator)) return;
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: track.name,
+        artist: `${track.format} • AMPlayer`,
+        album: 'Локальная библиотека'
+      });
+      navigator.mediaSession.setActionHandler('play', () => audio.play());
+      navigator.mediaSession.setActionHandler('pause', () => audio.pause());
+      navigator.mediaSession.setActionHandler('previoustrack', () => playPrev());
+      navigator.mediaSession.setActionHandler('nexttrack', () => playNext());
+      navigator.mediaSession.setActionHandler('seekbackward', () => seekRelative(-15));
+      navigator.mediaSession.setActionHandler('seekforward', () => seekRelative(15));
+    }
+
+    // Визуализатор (Canvas)
+    function cycleVisualizerMode() {
+      const modes = ['bars', 'wave', 'off'];
+      const labels = { bars: 'Полосы', wave: 'Волна', off: 'Выкл' };
+      state.vizMode = modes[(modes.indexOf(state.vizMode) + 1) % modes.length];
+      document.getElementById('vizModeLabel').textContent = labels[state.vizMode];
+    }
+
+    function resizeCanvas() {
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      canvas.width = rect.width * window.devicePixelRatio;
+      canvas.height = rect.height * window.devicePixelRatio;
+      ctx.setTransform(window.devicePixelRatio, 0, 0, window.devicePixelRatio, 0, 0);
+    }
+
+    function drawVisualizer() {
+      requestAnimationFrame(drawVisualizer);
+      const w = canvas.getBoundingClientRect().width;
+      const h = canvas.getBoundingClientRect().height;
+      if (!w || !h) return;
+      ctx.clearRect(0, 0, w, h);
+
+      if (state.vizMode === 'off' || !analyser || !state.isPlaying) return;
+
+      if (state.vizMode === 'bars') {
+        const bufferLength = analyser.frequencyBinCount;
+        const dataArray = new Uint8Array(bufferLength);
+        analyser.getByteFrequencyData(dataArray);
+        const barCount = 34;
+        const step = Math.floor(bufferLength / barCount);
+        const gap = 4;
+        const barW = (w - gap * (barCount - 1) - 32) / barCount;
+
+        for (let i = 0; i < barCount; i++) {
+          const val = dataArray[i * step] / 255;
+          const barH = Math.max(4, val * (h * 0.42));
+          const x = 16 + i * (barW + gap);
+          const y = h - barH - 18;
+          const grad = ctx.createLinearGradient(0, y, 0, h - 18);
+          grad.addColorStop(0, '#38bdf8');
+          grad.addColorStop(1, 'rgba(16, 185, 129, 0.35)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.roundRect(x, y, barW, barH, 4);
+          ctx.fill();
+        }
+      } else if (state.vizMode === 'wave') {
+        const bufferLength = analyser.fftSize;
+        const dataArray = new Uint8Array(bufferLength);
+        analyser.getByteTimeDomainData(dataArray);
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = '#38bdf8';
+        ctx.beginPath();
+        const sliceW = w / bufferLength;
+        let x = 0;
+        for (let i = 0; i < bufferLength; i++) {
+          const v = dataArray[i] / 128.0;
+          const y = (v * h) / 2;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+          x += sliceW;
+        }
+        ctx.stroke();
+      }
+    }
+
+    window.addEventListener('resize', resizeCanvas);
+    window.onload = () => {
+      resizeCanvas();
+      renderPlaylist();
+      drawVisualizer();
+    };
+  </script>
+</body>
+</html>
